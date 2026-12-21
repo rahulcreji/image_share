@@ -69,8 +69,53 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 20px;
-  padding: 22px;
+  padding: 20px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+
+.upload-card {
+  margin-bottom: 18px;
+}
+
+.muted-inline {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.card-icon-btn {
+  background: none;
+  border: none;
+  color: #fff;
+  cursor: pointer;
+  text-decoration: none;
+  font-size: 14px;
+  padding: 2px 4px;
+  line-height: 1;
+}
+
+.card-icon-btn.del {
+  color: #fca5a5;
+}
+
+.gallery-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.gallery-card-timer {
+  font-size: 11px;
+  color: #fcd34d;
+  font-variant-numeric: tabular-nums;
+}
+
+.gallery-card-btns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 /* Drop zone */
@@ -482,3 +527,4 @@ body {
   font-weight: 600;
   z-index: 60;
 }
+

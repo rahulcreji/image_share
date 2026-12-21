@@ -5,90 +5,71 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0b0d12" />
-  <title>SnapDrop 1H — Temporary Image Share</title>
-  <link rel="stylesheet" href="/style.css?v=1" />
+  <title>SnapDrop 1H — Shared Image Board</title>
+  <link rel="stylesheet" href="/style.css?v=2" />
 </head>
 
 <body>
   <div class="container">
     <header class="header">
-      <a href="/" class="brand">
+      <div class="brand">
         <span class="brand-icon" aria-hidden="true">🖼️</span>
         <div>
           <h1>SnapDrop 1H</h1>
-          <p class="subtitle">Share up to 10 images. Auto-deleted after 1 hour.</p>
+          <p class="subtitle">Upload images here — refresh on any device to see them. Auto-deleted after 1 hour.</p>
         </div>
-      </a>
+      </div>
     </header>
 
-    <!-- UPLOAD VIEW -->
-    <main id="upload-view" class="card">
+    <!-- UPLOAD CARD -->
+    <section class="card upload-card">
       <div id="drop-zone" class="drop-zone" role="button" tabindex="0" aria-label="Select or drop images">
         <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
         <div class="drop-icon">⬆️</div>
-        <p class="drop-title">Tap or drag &amp; drop images here</p>
-        <p class="drop-hint">Up to 10 images · JPG, PNG, WebP, GIF · Max 10 MB each</p>
+        <p class="drop-title">Tap or drag &amp; drop images to upload</p>
+        <p class="drop-hint">Up to 10 images at a time · JPG, PNG, WebP, GIF · Max 10 MB each</p>
       </div>
 
       <div id="selection-header" class="selection-header hidden">
         <span id="selection-count">0 / 10 selected</span>
-        <button id="clear-btn" type="button" class="link-btn">Clear all</button>
+        <button id="clear-selection-btn" type="button" class="link-btn">Clear selection</button>
       </div>
 
-      <div id="preview-grid" class="preview-grid"></div>
+      <div id="preview-grid" class="preview-grid hidden"></div>
 
-      <button id="upload-btn" type="button" class="btn-primary btn-full" disabled>
-        Upload &amp; Get 1-Hour Link
+      <button id="upload-btn" type="button" class="btn-primary btn-full hidden">
+        Upload Images
       </button>
 
       <div id="upload-error" class="error-box hidden"></div>
+    </section>
 
-      <div id="share-box" class="share-box hidden">
-        <div class="share-badge">✓ Ready — expires in 1 hour</div>
-        <label for="share-url-input" class="share-label">Anyone with this link can view your images:</label>
-        <div class="share-row">
-          <input id="share-url-input" type="text" readonly />
-          <button id="copy-btn" type="button" class="btn-secondary">Copy</button>
-          <a id="open-link-btn" class="btn-primary" href="#">Open</a>
+    <!-- SHARED GALLERY -->
+    <section class="card gallery-section">
+      <div class="viewer-bar">
+        <div>
+          <strong id="gallery-count">0 images</strong>
+          <span class="dot-sep">·</span>
+          <span class="muted-inline">Auto-deletes after 1 hour</span>
         </div>
-        <button id="new-upload-btn" type="button" class="link-btn center-link">Upload another batch</button>
+        <div class="viewer-actions">
+          <button id="refresh-btn" type="button" class="btn-secondary btn-sm">↻ Refresh</button>
+          <button id="clear-all-btn" type="button" class="btn-danger btn-sm hidden">Clear All</button>
+        </div>
       </div>
-    </main>
 
-    <!-- VIEWER VIEW (/s/:id) -->
-    <main id="viewer-view" class="card hidden">
-      <div id="viewer-loading" class="state-box">
+      <div id="gallery-loading" class="state-box">
         <div class="spinner"></div>
-        <p>Loading images…</p>
+        <p class="muted">Loading images…</p>
       </div>
 
-      <div id="viewer-expired" class="state-box hidden">
-        <div class="state-emoji">⏳</div>
-        <h2>Link expired or not found</h2>
-        <p class="muted">Images are automatically deleted 1 hour after upload.</p>
-        <a href="/" class="btn-primary">Upload new images</a>
+      <div id="gallery-empty" class="state-box hidden">
+        <div class="state-emoji">📭</div>
+        <p class="muted">No images uploaded yet. Upload above and refresh on any device to see them here.</p>
       </div>
 
-      <div id="viewer-content" class="hidden">
-        <div class="viewer-bar">
-          <div>
-            <strong id="viewer-count">0 images</strong>
-            <span class="dot-sep">·</span>
-            <span id="viewer-timer" class="timer-pill">Expires in 60:00</span>
-          </div>
-          <div class="viewer-actions">
-            <button id="viewer-copy-btn" type="button" class="btn-secondary btn-sm">Copy Link</button>
-            <button id="viewer-delete-btn" type="button" class="btn-danger btn-sm">Delete Now</button>
-          </div>
-        </div>
-
-        <div id="gallery-grid" class="gallery-grid"></div>
-
-        <div class="viewer-footer">
-          <a href="/" class="link-btn">← Upload your own images</a>
-        </div>
-      </div>
-    </main>
+      <div id="gallery-grid" class="gallery-grid"></div>
+    </section>
   </div>
 
   <!-- LIGHTBOX -->
@@ -109,7 +90,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/app.js?v=1"></script>
+  <script src="/app.js?v=2"></script>
 </body>
 
 </html>

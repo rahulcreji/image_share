@@ -8,10 +8,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
 const PORT = Number(process.env.PORT) || 3000;
 
-const TTL_MS = 60 * 60 * 1000; // 1 hour
-const MAX_IMAGES_PER_BUNDLE = 10;
+const TTL_MS = 60 * 60 * 1000; // 1 hour per image
+const MAX_IMAGES_PER_UPLOAD = 10;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB per image
-const MAX_BODY_BYTES = 48 * 1024 * 1024; // headroom for base64 overhead
+const MAX_BODY_BYTES = 48 * 1024 * 1024;
 const MAX_GLOBAL_BYTES = 250 * 1024 * 1024; // 250 MB memory cap
 const CLEANUP_INTERVAL_MS = 60 * 1000;
 
@@ -33,29 +33,31 @@ const STATIC_MIME_TYPES = {
   ".ico": "image/x-icon",
 };
 
-// In-memory store: Map<albumId, { id, createdAt, expiresAt, totalBytes, images }>
-const albums = new Map();
+// Shared in-memory gallery (newest at the end or sorted newest-first on read)
+let sharedImages = [];
 let globalBytes = 0;
 
 function cleanupExpired() {
   const now = Date.now();
-  for (const [id, album] of albums.entries()) {
-    if (album.expiresAt <= now) {
-      globalBytes -= album.totalBytes;
-      albums.delete(id);
+  const kept = [];
+  let bytes = 0;
+  for (const img of sharedImages) {
+    if (img.expiresAt > now) {
+      kept.push(img);
+      bytes += img.size;
     }
   }
+  sharedImages = kept;
+  globalBytes = bytes;
 }
 
 setInterval(cleanupExpired, CLEANUP_INTERVAL_MS).unref();
 
 function evictIfNeeded(incomingBytes) {
   cleanupExpired();
-  while (globalBytes + incomingBytes > MAX_GLOBAL_BYTES && albums.size > 0) {
-    const oldestKey = albums.keys().next().value;
-    const oldest = albums.get(oldestKey);
-    globalBytes -= oldest.totalBytes;
-    albums.delete(oldestKey);
+  while (globalBytes + incomingBytes > MAX_GLOBAL_BYTES && sharedImages.length > 0) {
+    const oldest = sharedImages.shift();
+    globalBytes -= oldest.size;
   }
 }
 
@@ -74,7 +76,7 @@ function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
     req.on("data", (chunk) => {
       total += chunk.length;
       if (total > maxBytes) {
-        reject(new Error("Upload is too large (max ~35 MB total)."));
+        reject(new Error("Upload is too large (max ~35 MB per batch)."));
         req.destroy();
         return;
       }
@@ -103,15 +105,17 @@ function generateId(bytes = 6) {
   return crypto.randomBytes(bytes).toString("base64url");
 }
 
-function getActiveAlbum(id) {
-  const album = albums.get(id);
-  if (!album) return null;
-  if (album.expiresAt <= Date.now()) {
-    globalBytes -= album.totalBytes;
-    albums.delete(id);
-    return null;
-  }
-  return album;
+function serializeImage(img) {
+  return {
+    id: img.id,
+    name: img.name,
+    mime: img.mime,
+    size: img.size,
+    createdAt: img.createdAt,
+    expiresAt: img.expiresAt,
+    url: `/api/image/${img.id}`,
+    downloadUrl: `/api/image/${img.id}?download=1`,
+  };
 }
 
 async function handleUpload(req, res) {
@@ -128,13 +132,14 @@ async function handleUpload(req, res) {
     sendJson(res, 400, { error: "Please select at least 1 image." });
     return;
   }
-  if (rawImages.length > MAX_IMAGES_PER_BUNDLE) {
-    sendJson(res, 400, { error: `You can upload at most ${MAX_IMAGES_PER_BUNDLE} images at a time.` });
+  if (rawImages.length > MAX_IMAGES_PER_UPLOAD) {
+    sendJson(res, 400, { error: `You can upload at most ${MAX_IMAGES_PER_UPLOAD} images at once.` });
     return;
   }
 
   const processed = [];
   let totalBytes = 0;
+  const now = Date.now();
 
   for (let i = 0; i < rawImages.length; i++) {
     const item = rawImages[i];
@@ -162,40 +167,26 @@ async function handleUpload(req, res) {
 
     const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : mime === "image/gif" ? "gif" : "jpg";
     processed.push({
-      id: generateId(4),
+      id: generateId(6),
       name: sanitizeFileName(item?.name, `image-${i + 1}.${ext}`),
       mime,
       size: buffer.length,
+      createdAt: now,
+      expiresAt: now + TTL_MS,
       buffer,
     });
     totalBytes += buffer.length;
   }
 
   evictIfNeeded(totalBytes);
-
-  let albumId = generateId(6);
-  while (albums.has(albumId)) {
-    albumId = generateId(6);
+  for (const img of processed) {
+    sharedImages.push(img);
+    globalBytes += img.size;
   }
 
-  const now = Date.now();
-  const album = {
-    id: albumId,
-    createdAt: now,
-    expiresAt: now + TTL_MS,
-    totalBytes,
-    images: processed,
-  };
-
-  albums.set(albumId, album);
-  globalBytes += totalBytes;
-
   sendJson(res, 201, {
-    id: albumId,
-    url: `/s/${albumId}`,
-    createdAt: album.createdAt,
-    expiresAt: album.expiresAt,
-    count: processed.length,
+    uploaded: processed.length,
+    images: [...sharedImages].reverse().map(serializeImage),
   });
 }
 
@@ -231,7 +222,7 @@ const server = http.createServer((req, res) => {
     cleanupExpired();
     sendJson(res, 200, {
       ok: true,
-      activeAlbums: albums.size,
+      activeImages: sharedImages.length,
       usedMB: Number((globalBytes / (1024 * 1024)).toFixed(2)),
     });
     return;
@@ -244,80 +235,59 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // GET /api/album/:id/image/:imgId
-  const imgMatch = pathname.match(/^\/api\/album\/([a-zA-Z0-9_-]+)\/image\/([a-zA-Z0-9_-]+)$/);
-  if (req.method === "GET" && imgMatch) {
-    const [, albumId, imgId] = imgMatch;
-    const album = getActiveAlbum(albumId);
-    if (!album) {
-      res.writeHead(404);
-      res.end("Album expired or not found");
-      return;
-    }
-    const img = album.images.find((x) => x.id === imgId);
-    if (!img) {
-      res.writeHead(404);
-      res.end("Image not found");
-      return;
-    }
-    const isDownload = url.searchParams.get("download") === "1";
-    const headers = {
-      "Content-Type": img.mime,
-      "Content-Length": img.size,
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    };
-    if (isDownload) {
-      headers["Content-Disposition"] = `attachment; filename="${img.name}"`;
-    }
-    res.writeHead(200, headers);
-    res.end(img.buffer);
-    return;
-  }
-
-  // GET /api/album/:id
-  const albumMatch = pathname.match(/^\/api\/album\/([a-zA-Z0-9_-]+)$/);
-  if (albumMatch) {
-    const albumId = albumMatch[1];
+  if (pathname === "/api/images") {
     if (req.method === "GET") {
-      const album = getActiveAlbum(albumId);
-      if (!album) {
-        sendJson(res, 404, { error: "This link has expired or does not exist." });
-        return;
-      }
+      cleanupExpired();
       sendJson(res, 200, {
-        id: album.id,
-        createdAt: album.createdAt,
-        expiresAt: album.expiresAt,
-        images: album.images.map((img) => ({
-          id: img.id,
-          name: img.name,
-          mime: img.mime,
-          size: img.size,
-          url: `/api/album/${album.id}/image/${img.id}`,
-          downloadUrl: `/api/album/${album.id}/image/${img.id}?download=1`,
-        })),
+        images: [...sharedImages].reverse().map(serializeImage),
       });
       return;
     }
     if (req.method === "DELETE") {
-      const album = albums.get(albumId);
-      if (album) {
-        globalBytes -= album.totalBytes;
-        albums.delete(albumId);
+      sharedImages = [];
+      globalBytes = 0;
+      sendJson(res, 200, { deleted: true });
+      return;
+    }
+  }
+
+  const imgMatch = pathname.match(/^\/api\/image\/([a-zA-Z0-9_-]+)$/);
+  if (imgMatch) {
+    const imgId = imgMatch[1];
+    cleanupExpired();
+    if (req.method === "GET") {
+      const img = sharedImages.find((x) => x.id === imgId);
+      if (!img) {
+        res.writeHead(404);
+        res.end("Image expired or not found");
+        return;
+      }
+      const isDownload = url.searchParams.get("download") === "1";
+      const headers = {
+        "Content-Type": img.mime,
+        "Content-Length": img.size,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      };
+      if (isDownload) {
+        headers["Content-Disposition"] = `attachment; filename="${img.name}"`;
+      }
+      res.writeHead(200, headers);
+      res.end(img.buffer);
+      return;
+    }
+    if (req.method === "DELETE") {
+      const idx = sharedImages.findIndex((x) => x.id === imgId);
+      if (idx >= 0) {
+        globalBytes -= sharedImages[idx].size;
+        sharedImages.splice(idx, 1);
       }
       sendJson(res, 200, { deleted: true });
       return;
     }
   }
 
-  // Share viewer route -> SPA index.html
-  if (pathname === "/" || /^\/s\/[a-zA-Z0-9_-]+$/.test(pathname)) {
-    serveStaticFile(res, "/index.html");
-    return;
-  }
-
-  serveStaticFile(res, pathname);
+  serveStaticFile(res, pathname === "/" ? "/index.html" : pathname);
 });
 
 server.listen(PORT, () => {

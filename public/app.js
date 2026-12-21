@@ -1,32 +1,22 @@
 (() => {
-  const MAX_IMAGES = 10;
+  const MAX_IMAGES_PER_UPLOAD = 10;
   const MAX_FILE_BYTES = 10 * 1024 * 1024;
   const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-
-  const uploadView = document.getElementById("upload-view");
-  const viewerView = document.getElementById("viewer-view");
 
   const dropZone = document.getElementById("drop-zone");
   const fileInput = document.getElementById("file-input");
   const selectionHeader = document.getElementById("selection-header");
   const selectionCount = document.getElementById("selection-count");
-  const clearBtn = document.getElementById("clear-btn");
+  const clearSelectionBtn = document.getElementById("clear-selection-btn");
   const previewGrid = document.getElementById("preview-grid");
   const uploadBtn = document.getElementById("upload-btn");
   const uploadError = document.getElementById("upload-error");
-  const shareBox = document.getElementById("share-box");
-  const shareUrlInput = document.getElementById("share-url-input");
-  const copyBtn = document.getElementById("copy-btn");
-  const openLinkBtn = document.getElementById("open-link-btn");
-  const newUploadBtn = document.getElementById("new-upload-btn");
 
-  const viewerLoading = document.getElementById("viewer-loading");
-  const viewerExpired = document.getElementById("viewer-expired");
-  const viewerContent = document.getElementById("viewer-content");
-  const viewerCount = document.getElementById("viewer-count");
-  const viewerTimer = document.getElementById("viewer-timer");
-  const viewerCopyBtn = document.getElementById("viewer-copy-btn");
-  const viewerDeleteBtn = document.getElementById("viewer-delete-btn");
+  const galleryCount = document.getElementById("gallery-count");
+  const refreshBtn = document.getElementById("refresh-btn");
+  const clearAllBtn = document.getElementById("clear-all-btn");
+  const galleryLoading = document.getElementById("gallery-loading");
+  const galleryEmpty = document.getElementById("gallery-empty");
   const galleryGrid = document.getElementById("gallery-grid");
 
   const lightbox = document.getElementById("lightbox");
@@ -39,7 +29,7 @@
   const toastEl = document.getElementById("toast");
 
   let selectedFiles = [];
-  let viewerImages = [];
+  let galleryImages = [];
   let lightboxIndex = 0;
   let countdownInterval = null;
   let toastTimer = null;
@@ -74,14 +64,7 @@
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
 
-  function copyText(text) {
-    navigator.clipboard
-      .writeText(text)
-      .then(() => showToast("Link copied!"))
-      .catch(() => showToast("Select and copy the link manually"));
-  }
-
-  // ================= UPLOAD VIEW =================
+  // ================= UPLOAD SELECTION =================
   function renderPreviews() {
     previewGrid.innerHTML = "";
     selectedFiles.forEach((item, idx) => {
@@ -107,17 +90,18 @@
 
     const count = selectedFiles.length;
     selectionHeader.classList.toggle("hidden", count === 0);
-    selectionCount.textContent = `${count} / ${MAX_IMAGES} selected`;
-    uploadBtn.disabled = count === 0;
+    previewGrid.classList.toggle("hidden", count === 0);
+    uploadBtn.classList.toggle("hidden", count === 0);
+    selectionCount.textContent = `${count} / ${MAX_IMAGES_PER_UPLOAD} selected`;
+    uploadBtn.textContent = count > 1 ? `Upload ${count} Images` : "Upload Image";
   }
 
   function addFiles(fileList) {
     showError("");
-    shareBox.classList.add("hidden");
     const files = Array.from(fileList || []);
     for (const file of files) {
-      if (selectedFiles.length >= MAX_IMAGES) {
-        showError(`Maximum ${MAX_IMAGES} images allowed per link.`);
+      if (selectedFiles.length >= MAX_IMAGES_PER_UPLOAD) {
+        showError(`Maximum ${MAX_IMAGES_PER_UPLOAD} images per upload batch.`);
         break;
       }
       if (!ALLOWED.has(file.type)) {
@@ -174,7 +158,7 @@
     addFiles(e.dataTransfer?.files);
   });
 
-  clearBtn.addEventListener("click", () => {
+  clearSelectionBtn.addEventListener("click", () => {
     selectedFiles.forEach((item) => URL.revokeObjectURL(item.previewUrl));
     selectedFiles = [];
     renderPreviews();
@@ -208,30 +192,138 @@
         throw new Error(data.error || "Upload failed.");
       }
 
-      const fullUrl = `${location.origin}${data.url}`;
-      shareUrlInput.value = fullUrl;
-      openLinkBtn.href = data.url;
-      shareBox.classList.remove("hidden");
-
       selectedFiles.forEach((item) => URL.revokeObjectURL(item.previewUrl));
       selectedFiles = [];
       renderPreviews();
-      showToast("Link created!");
+      renderGallery(data.images || []);
+      showToast(`Uploaded ${data.uploaded} ${data.uploaded === 1 ? "image" : "images"}!`);
     } catch (err) {
       showError(err.message || "Could not upload images.");
     } finally {
-      uploadBtn.textContent = "Upload & Get 1-Hour Link";
-      uploadBtn.disabled = selectedFiles.length === 0;
+      uploadBtn.disabled = false;
+      renderPreviews();
     }
   });
 
-  copyBtn.addEventListener("click", () => copyText(shareUrlInput.value));
-  newUploadBtn.addEventListener("click", () => {
-    shareBox.classList.add("hidden");
-    showError("");
+  // ================= SHARED GALLERY =================
+  function renderGallery(images) {
+    galleryImages = images;
+    galleryLoading.classList.add("hidden");
+
+    const count = galleryImages.length;
+    galleryCount.textContent = `${count} ${count === 1 ? "image" : "images"}`;
+    galleryEmpty.classList.toggle("hidden", count > 0);
+    clearAllBtn.classList.toggle("hidden", count === 0);
+
+    galleryGrid.innerHTML = "";
+    galleryImages.forEach((img, idx) => {
+      const card = document.createElement("div");
+      card.className = "gallery-card";
+
+      const el = document.createElement("img");
+      el.src = img.url;
+      el.alt = img.name;
+      el.loading = "lazy";
+      el.addEventListener("click", () => openLightbox(idx));
+
+      const footer = document.createElement("div");
+      footer.className = "gallery-card-footer";
+
+      const meta = document.createElement("div");
+      meta.className = "gallery-card-meta";
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "gallery-card-name";
+      nameSpan.textContent = `${img.name} (${formatSize(img.size)})`;
+      const timerSpan = document.createElement("span");
+      timerSpan.className = "gallery-card-timer";
+      timerSpan.dataset.expires = String(img.expiresAt);
+      timerSpan.textContent = `Expires in ${formatRemaining(img.expiresAt - Date.now())}`;
+      meta.appendChild(nameSpan);
+      meta.appendChild(timerSpan);
+
+      const btns = document.createElement("div");
+      btns.className = "gallery-card-btns";
+
+      const dl = document.createElement("a");
+      dl.className = "card-icon-btn";
+      dl.href = img.downloadUrl;
+      dl.download = img.name;
+      dl.textContent = "⬇";
+      dl.title = "Download";
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "card-icon-btn del";
+      del.textContent = "🗑";
+      del.title = "Delete image";
+      del.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await fetch(`/api/image/${encodeURIComponent(img.id)}`, { method: "DELETE" });
+        await loadImages();
+        showToast("Image deleted");
+      });
+
+      btns.appendChild(dl);
+      btns.appendChild(del);
+
+      footer.appendChild(meta);
+      footer.appendChild(btns);
+      card.appendChild(el);
+      card.appendChild(footer);
+      galleryGrid.appendChild(card);
+    });
+
+    startCountdownLoop();
+  }
+
+  function startCountdownLoop() {
+    clearInterval(countdownInterval);
+    if (galleryImages.length === 0) return;
+    countdownInterval = setInterval(() => {
+      const now = Date.now();
+      let anyExpired = false;
+      document.querySelectorAll(".gallery-card-timer").forEach((el) => {
+        const exp = Number(el.dataset.expires);
+        const rem = exp - now;
+        if (rem <= 0) {
+          anyExpired = true;
+        } else {
+          el.textContent = `Expires in ${formatRemaining(rem)}`;
+        }
+      });
+      if (anyExpired) {
+        loadImages();
+      }
+    }, 1000);
+  }
+
+  async function loadImages() {
+    try {
+      const resp = await fetch("/api/images", { cache: "no-store" });
+      if (!resp.ok) throw new Error("Failed to load");
+      const data = await resp.json();
+      renderGallery(data.images || []);
+    } catch {
+      galleryLoading.classList.add("hidden");
+      showToast("Could not refresh images");
+    }
+  }
+
+  refreshBtn.addEventListener("click", async () => {
+    refreshBtn.textContent = "↻ Refreshing…";
+    await loadImages();
+    refreshBtn.textContent = "↻ Refresh";
+    showToast("Refreshed!");
   });
 
-  // ================= VIEWER VIEW =================
+  clearAllBtn.addEventListener("click", async () => {
+    if (!confirm("Delete all uploaded images for everyone?")) return;
+    await fetch("/api/images", { method: "DELETE" });
+    await loadImages();
+    showToast("All images cleared");
+  });
+
+  // ================= LIGHTBOX =================
   function openLightbox(idx) {
     lightboxIndex = idx;
     updateLightbox();
@@ -239,24 +331,24 @@
   }
 
   function updateLightbox() {
-    const img = viewerImages[lightboxIndex];
+    const img = galleryImages[lightboxIndex];
     if (!img) return;
     lightboxImg.src = img.url;
     lightboxDownload.href = img.downloadUrl;
     lightboxDownload.download = img.name;
-    lightboxCounter.textContent = `${lightboxIndex + 1} / ${viewerImages.length}`;
-    const multi = viewerImages.length > 1;
+    lightboxCounter.textContent = `${lightboxIndex + 1} / ${galleryImages.length}`;
+    const multi = galleryImages.length > 1;
     lightboxPrev.classList.toggle("hidden", !multi);
     lightboxNext.classList.toggle("hidden", !multi);
   }
 
   lightboxClose.addEventListener("click", () => lightbox.classList.add("hidden"));
   lightboxPrev.addEventListener("click", () => {
-    lightboxIndex = (lightboxIndex - 1 + viewerImages.length) % viewerImages.length;
+    lightboxIndex = (lightboxIndex - 1 + galleryImages.length) % galleryImages.length;
     updateLightbox();
   });
   lightboxNext.addEventListener("click", () => {
-    lightboxIndex = (lightboxIndex + 1) % viewerImages.length;
+    lightboxIndex = (lightboxIndex + 1) % galleryImages.length;
     updateLightbox();
   });
   document.addEventListener("keydown", (e) => {
@@ -266,91 +358,6 @@
     if (e.key === "ArrowRight") lightboxNext.click();
   });
 
-  async function loadAlbum(albumId) {
-    uploadView.classList.add("hidden");
-    viewerView.classList.remove("hidden");
-    viewerLoading.classList.remove("hidden");
-    viewerExpired.classList.add("hidden");
-    viewerContent.classList.add("hidden");
-
-    try {
-      const resp = await fetch(`/api/album/${encodeURIComponent(albumId)}`);
-      if (!resp.ok) {
-        viewerLoading.classList.add("hidden");
-        viewerExpired.classList.remove("hidden");
-        return;
-      }
-      const data = await resp.json();
-      viewerImages = data.images || [];
-      viewerCount.textContent = `${viewerImages.length} ${viewerImages.length === 1 ? "image" : "images"}`;
-
-      galleryGrid.innerHTML = "";
-      viewerImages.forEach((img, idx) => {
-        const card = document.createElement("div");
-        card.className = "gallery-card";
-
-        const el = document.createElement("img");
-        el.src = img.url;
-        el.alt = img.name;
-        el.loading = "lazy";
-        el.addEventListener("click", () => openLightbox(idx));
-
-        const footer = document.createElement("div");
-        footer.className = "gallery-card-footer";
-        const nameSpan = document.createElement("span");
-        nameSpan.className = "gallery-card-name";
-        nameSpan.textContent = `${img.name} (${formatSize(img.size)})`;
-        const dl = document.createElement("a");
-        dl.href = img.downloadUrl;
-        dl.download = img.name;
-        dl.textContent = "⬇";
-        dl.style.color = "#fff";
-        dl.style.textDecoration = "none";
-        dl.title = "Download";
-
-        footer.appendChild(nameSpan);
-        footer.appendChild(dl);
-        card.appendChild(el);
-        card.appendChild(footer);
-        galleryGrid.appendChild(card);
-      });
-
-      const updateTimer = () => {
-        const remaining = data.expiresAt - Date.now();
-        if (remaining <= 0) {
-          clearInterval(countdownInterval);
-          lightbox.classList.add("hidden");
-          viewerContent.classList.add("hidden");
-          viewerExpired.classList.remove("hidden");
-          return;
-        }
-        viewerTimer.textContent = `Expires in ${formatRemaining(remaining)}`;
-      };
-      updateTimer();
-      clearInterval(countdownInterval);
-      countdownInterval = setInterval(updateTimer, 1000);
-
-      viewerCopyBtn.onclick = () => copyText(location.href);
-      viewerDeleteBtn.onclick = async () => {
-        if (!confirm("Delete these images immediately for everyone?")) return;
-        await fetch(`/api/album/${encodeURIComponent(albumId)}`, { method: "DELETE" });
-        clearInterval(countdownInterval);
-        viewerContent.classList.add("hidden");
-        viewerExpired.classList.remove("hidden");
-        showToast("Deleted!");
-      };
-
-      viewerLoading.classList.add("hidden");
-      viewerContent.classList.remove("hidden");
-    } catch {
-      viewerLoading.classList.add("hidden");
-      viewerExpired.classList.remove("hidden");
-    }
-  }
-
-  // Router
-  const match = location.pathname.match(/^\/s\/([a-zA-Z0-9_-]+)$/);
-  if (match) {
-    loadAlbum(match[1]);
-  }
+  // Initial load
+  loadImages();
 })();
