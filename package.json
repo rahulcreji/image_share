@@ -1,0 +1,13 @@
+{
+  "name": "temp-image-share",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Upload 1-10 images, get a shareable link that auto-expires after 1 hour",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
